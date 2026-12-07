@@ -95,7 +95,7 @@ def _draw_badge(p: QPainter, s: float, count: int) -> None:
     if s >= 20:
         font = p.font()
         font.setBold(True)
-        font.setPixelSize(int(d * (0.62 if count < 10 else 0.5)))
+        font.setPixelSize(int(d * (0.62 if count < 10 else 0.46)))
         p.setFont(font)
         p.setPen(QColor("#ffffff"))
-        p.drawText(rect, Qt.AlignCenter, str(count) if count < 100 else "99")
+        p.drawText(rect, Qt.AlignCenter, str(count) if count < 10 else "9+")

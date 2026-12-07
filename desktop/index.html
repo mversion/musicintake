@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MusicIntake</title>
+  <link rel="stylesheet" href="/src/styles.css">
+  <link rel="stylesheet" href="/src/main.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand"><span id="logo"></span><span>MusicIntake</span><span class="preview-tag">preview</span></div>
+      <label class="search">
+        <span id="search-icon"></span>
+        <input id="search" type="text" aria-label="Search albums" placeholder="Search albums and artists">
+      </label>
+      <div class="top-right">
+        <button id="open-source" class="icon-btn" aria-label="Open the downloads folder"></button>
+        <button id="open-library" class="icon-btn" aria-label="Open the library folder"></button>
+        <span id="watch-pill" class="watch-pill"></span>
+        <button id="scan">Scan now</button>
+        <button id="process" class="primary">Process</button>
+      </div>
+    </header>
+    <div id="banner"></div>
+    <div class="body">
+      <nav class="nav" aria-label="Sections" id="nav"></nav>
+      <div id="page" class="page"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

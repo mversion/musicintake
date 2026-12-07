@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MusicIntake</title>
+  <link rel="stylesheet" href="/src/styles.css">
+  <style>
+    html, body { background: #2a2a2a; overflow: hidden; }
+    .fly { height: 100vh; display: flex; flex-direction: column; border: 1px solid #3c3c3c; border-radius: 0; }
+    .head { padding: 16px 16px 12px; display: flex; align-items: center; gap: 10px; }
+    .head .t { display: flex; flex-direction: column; }
+    .head .sub { font-size: 12px; color: var(--muted); }
+    .icon-btn { width: 36px; height: 36px; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .waiting { margin: 0 12px; padding: 12px; border-radius: 10px; background: var(--amber-bg); display: flex; flex-direction: column; gap: 8px; }
+    .waiting .h { display: flex; align-items: center; gap: 8px; color: var(--amber-text); font-weight: 600; }
+    .waiting .badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e5352b; color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+    .waiting .list { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #f3e7cc; }
+    .waiting .list span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .label { padding: 14px 16px 6px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .04em; }
+    .events { flex: 1; overflow: hidden; padding: 0 8px; display: flex; flex-direction: column; }
+    .ev { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; }
+    .ev .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .ev .txt span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ev .what { font-size: 12px; }
+    .foot { display: flex; gap: 6px; padding: 10px 12px 14px; border-top: 1px solid #383838; }
+    .foot button { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="fly" id="fly"></div>
+  <script type="module" src="/src/flyout.ts"></script>
+</body>
+</html>

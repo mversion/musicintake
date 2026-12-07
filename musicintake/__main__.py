@@ -5,6 +5,10 @@ CLI_COMMANDS = {"preview", "process", "watch"}
 
 def run() -> int:
     args = sys.argv[1:]
+    if args and args[0] == "serve":
+        from .server import main as serve
+
+        return serve()
     if args and args[0] in CLI_COMMANDS:
         from .cli import main
 

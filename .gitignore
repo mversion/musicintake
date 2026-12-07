@@ -13,3 +13,12 @@ installer/
 
 # Downloaded by build.ps1 (ffmpeg "essentials" build, ~100 MB)
 vendor/
+
+# New desktop app (Tauri) build output
+desktop/node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/preview/
+desktop/engine-build/
+desktop/engine-dist/
