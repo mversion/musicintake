@@ -30,7 +30,7 @@ from dataclasses import asdict, fields
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import __version__, history, planner
+from . import __version__, autostart, history, planner, tray_visibility, updater
 from .planner import (BLOCKED, CLEAN, DELETED, DONE, DUPLICATE, FAILED, RECYCLED, REVIEW,
                       AlbumPlan, flag_shared_destinations, plan_album)
 from .scanner import SourceAlbum, review_albums, scan_source
@@ -115,8 +115,12 @@ class Engine:
         self.watcher = Watcher(self.settings)
         self._review_count = -1
         self.classic_running = False
+        self.update: updater.UpdateInfo | None = None
+        self.update_notified: str | None = None
+        self.updating = False
         threading.Thread(target=self._job_loop, daemon=True, name="jobs").start()
         threading.Thread(target=self._watch_loop, daemon=True, name="watch").start()
+        threading.Thread(target=self._maintenance_loop, daemon=True, name="maintenance").start()
 
     # Output ------------------------------------------------------------------
 
@@ -415,7 +419,7 @@ class Engine:
                 self.classic_running = classic
                 self.event("classicRunning", classic)
                 if classic:
-                    log.info("The classic MusicIntake is running and watching; this preview won't "
+                    log.info("The classic MusicIntake is running and watching; this app won't "
                              "watch until it's closed.")
             if classic:
                 continue
@@ -429,6 +433,80 @@ class Engine:
             finally:
                 self.lock.release()
             self._emit_review_count()
+
+    # Installed copies: start with Windows, tray icon, updates ------------------
+
+    def _maintenance_loop(self) -> None:
+        """Only an installed copy touches the Run key, the tray setting and GitHub.
+
+        A copy run from a build folder (or from source) leaves them alone, so it can't
+        take over the installed app's start-with-Windows entry.
+        """
+        if not updater.installed():
+            return
+        autostart.sync(self.settings.start_with_windows)
+        if self.settings.tray_always_visible:
+            self._show_tray_icon(only_if_undecided=True, wait=True)
+        while not self.stopping:
+            self._check_update(force=False)
+            time.sleep(3600)
+
+    def _show_tray_icon(self, only_if_undecided: bool, wait: bool = False) -> None:
+        shell = updater.shell_exe()
+        if not shell:
+            return
+        # Windows registers the icon a moment after it first appears.
+        for delay in ((3, 5, 10, 20) if wait else (0,)):
+            time.sleep(delay)
+            if tray_visibility.set_visible(str(shell), self.settings.tray_always_visible, only_if_undecided):
+                return
+
+    def _update_info(self) -> dict | None:
+        u = self.update
+        if not u:
+            return None
+        return {"version": u.version, "notes": u.notes, "page": u.page,
+                "canInstall": updater.can_self_update()}
+
+    def _check_update(self, force: bool) -> None:
+        s = self.settings
+        if not force and (not s.check_updates
+                          or time.time() - s.last_update_check < updater.CHECK_EVERY_HOURS * 3600):
+            return
+        s.last_update_check = time.time()
+        s.save()
+        try:
+            self.update = updater.check()
+        except Exception as exc:
+            log.warning("Couldn't check for updates: %s", exc)
+            if force:
+                self.event("updateChecked", {"update": self._update_info(), "error": str(exc)})
+            return
+        info = self._update_info()
+        if force:
+            self.event("updateChecked", {"update": info, "error": None})
+        if info and self.update_notified != info["version"]:
+            self.update_notified = info["version"]
+            self.event("updateAvailable", info)
+            self.event("notify", {"title": f"MusicIntake {info['version']} is available",
+                                  "body": "Open MusicIntake and choose Update, or use the tray menu.",
+                                  "level": "info"})
+
+    def _install_update(self) -> None:
+        u = self.update
+        try:
+            setup = updater.download(u, lambda f: self.event("updateProgress", round(f, 3)))
+            # Wait for any album being worked on, then hand over to the installer. It closes
+            # this app, replaces the program files (settings and history stay) and starts it again.
+            with self.lock:
+                updater.run_installer(setup)
+                self.stopping = True
+                self.event("updateInstalling", u.version)
+        except Exception as exc:
+            log.warning("The update failed: %s", exc)
+            self.event("updateFailed", str(exc))
+        finally:
+            self.updating = False
 
     # Requests ------------------------------------------------------------------
 
@@ -446,16 +524,22 @@ class Engine:
             self.classic_running = classic_app_running()
             return {"version": __version__, "settings": asdict(s), "paused": self.paused,
                     "busy": self.busy, "reviewCount": max(0, self._review_count),
-                    "classicRunning": self.classic_running}
+                    "classicRunning": self.classic_running, "installed": updater.installed(),
+                    "update": self._update_info(), "updating": self.updating}
         if method == "getSettings":
             return asdict(s)
         if method == "saveSettings":
             known = {f.name: f for f in fields(Settings)}
+            tray_before = s.tray_always_visible
             for k, v in params.get("values", {}).items():
                 if k in known:
                     setattr(s, k, v)
             s.save()
             self.watcher.settings = s
+            if updater.installed():
+                autostart.sync(s.start_with_windows)
+                if s.tray_always_visible != tray_before:
+                    self._show_tray_icon(only_if_undecided=False)
             self._review_count = -1
             self._emit_review_count()
             return asdict(s)
@@ -531,6 +615,19 @@ class Engine:
             if path and Path(path).exists():
                 os.startfile(path)
             return {"ok": True}
+        if method == "checkUpdate":
+            threading.Thread(target=self._check_update, args=(True,), daemon=True).start()
+            return {"queued": True}
+        if method == "installUpdate":
+            if not self.update:
+                raise ValueError("No update is waiting. Check for updates first.")
+            if not updater.can_self_update():
+                raise ValueError("This copy runs from a build folder, not an installation, so it can't "
+                                 "update itself. Download the installer from the release page instead.")
+            if not self.updating:
+                self.updating = True
+                threading.Thread(target=self._install_update, daemon=True, name="update").start()
+            return {"queued": True}
         if method == "shutdown":
             self.stopping = True
             return {"ok": True}

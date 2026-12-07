@@ -1,4 +1,4 @@
-//! MusicIntake desktop shell (step 1 of the move to Rust).
+//! MusicIntake desktop app (the Rust shell over the Python engine).
 //!
 //! The window, tray and flyout are Tauri; matching, tagging, filing and watching still
 //! run in the Python engine (`musicintake serve`), started here as a hidden child
@@ -61,8 +61,15 @@ struct Ui {
 }
 
 struct TrayItems {
+    menu: Menu<Wry>,
     review: MenuItem<Wry>,
     pause: MenuItem<Wry>,
+    update: MenuItem<Wry>,
+    update_shown: AtomicBool,
+}
+
+fn has_arg(name: &str) -> bool {
+    std::env::args().skip(1).any(|a| a.eq_ignore_ascii_case(name))
 }
 
 // The engine ---------------------------------------------------------------------
@@ -86,6 +93,10 @@ fn engine_command() -> Command {
 
 fn start_engine(app: &AppHandle) -> Result<Engine, String> {
     let mut cmd = engine_command();
+    // Tells the engine where the app is installed (start with Windows, updates, tray icon).
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("MUSICINTAKE_SHELL", exe);
+    }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -166,6 +177,18 @@ fn on_engine_event(app: &AppHandle, name: &str, data: &Value) {
             ui.classic_running.store(data.as_bool().unwrap_or(false), Ordering::SeqCst);
             refresh_tray(app);
         }
+        "updateAvailable" => {
+            if let Some(items) = app.try_state::<TrayItems>() {
+                let version = data.get("version").and_then(Value::as_str).unwrap_or("");
+                let _ = items.update.set_text(format!("Update to {version}…"));
+                if !items.update_shown.swap(true, Ordering::SeqCst) {
+                    let _ = items.menu.insert(&items.update, 0);
+                }
+            }
+        }
+        // The engine has started the installer, which replaces the program files and
+        // starts MusicIntake again: get out of its way.
+        "updateInstalling" => quit(app),
         "notify" => {
             let title = data.get("title").and_then(Value::as_str).unwrap_or("MusicIntake");
             let body = data.get("body").and_then(Value::as_str).unwrap_or("");
@@ -299,12 +322,23 @@ fn quit_app(app: AppHandle) {
 pub fn run() {
     let app = tauri::Builder::default()
         // Must come first: a second launch just brings this one forward.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // The installer runs "MusicIntake.exe --quit" to close a running copy first.
+            if args.iter().any(|a| a.eq_ignore_ascii_case("--quit")) {
+                quit(app);
+            } else {
+                show_main(app);
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(Ui::default())
         .invoke_handler(tauri::generate_handler![engine_call, show_main_window, hide_flyout, toggle_pause, quit_app])
         .setup(|app| {
+            if has_arg("--quit") {
+                // Nothing to close: MusicIntake wasn't running.
+                std::process::exit(0);
+            }
             let handle = app.handle().clone();
             app.manage(start_engine(&handle)?);
 
@@ -312,9 +346,11 @@ pub fn run() {
             let open = MenuItem::with_id(app, "open", "Open MusicIntake", true, None::<&str>)?;
             let pause = MenuItem::with_id(app, "pause", "Pause watching", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            // Added to the top of the menu when the engine finds a newer release.
+            let update = MenuItem::with_id(app, "update", "Update…", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
             let menu = Menu::with_items(app, &[&review, &open, &pause, &separator, &quit_item])?;
-            app.manage(TrayItems { review, pause });
+            app.manage(TrayItems { menu: menu.clone(), review, pause, update, update_shown: AtomicBool::new(false) });
 
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(Image::from_bytes(TRAY_ICONS[0])?)
@@ -326,6 +362,10 @@ pub fn run() {
                     "review" => {
                         show_main(app);
                         let _ = app.emit_to("main", "navigate", "review");
+                    }
+                    "update" => {
+                        show_main(app);
+                        let _ = app.emit_to("main", "navigate", "update");
                     }
                     "pause" => {
                         let paused = app.state::<Ui>().paused.load(Ordering::SeqCst);
@@ -384,6 +424,20 @@ pub fn run() {
                         }
                     }
                 });
+                // Started at sign-in: stay in the tray. Otherwise open the window.
+                if !has_arg("--background") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+            }
+            if has_arg("--updated") {
+                let version = app.package_info().version.to_string();
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title(format!("MusicIntake updated to {version}"))
+                    .body("Your settings and history were kept.")
+                    .show();
             }
             Ok(())
         })

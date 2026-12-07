@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -120,16 +121,27 @@ def download(update: UpdateInfo, progress=None) -> Path:
     return target
 
 
+def shell_exe() -> Path | None:
+    """The desktop app (Tauri shell) that started this engine; it passes its path in MUSICINTAKE_SHELL."""
+    value = os.environ.get("MUSICINTAKE_SHELL")
+    return Path(value) if value else None
+
+
 def app_folder() -> Path:
-    return Path(sys.executable).parent
+    """The installation folder: the desktop app's folder, or this exe's for the classic app."""
+    shell = shell_exe()
+    return shell.parent if shell else Path(sys.executable).parent
 
 
 def can_self_update() -> bool:
-    """Only an installed copy updates itself (the installer's uninstaller sits next to the exe).
+    """Only an installed copy updates itself (the installer's uninstaller sits in the app folder).
 
     A copy run from a build folder, such as package\\MusicIntake, is replaced by rebuilding instead.
     """
     return getattr(sys, "frozen", False) and any(app_folder().glob("unins*.exe"))
+
+
+installed = can_self_update  # the same test: an installed copy
 
 
 def run_installer(setup: Path) -> None:

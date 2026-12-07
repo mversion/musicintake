@@ -66,6 +66,8 @@ export interface HistoryRow {
 
 export type Settings = Record<string, unknown>;
 
+export interface UpdateInfo { version: string; notes: string; page: string; canInstall: boolean }
+
 export function call<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   return invoke<T>("engine_call", { method, params });
 }

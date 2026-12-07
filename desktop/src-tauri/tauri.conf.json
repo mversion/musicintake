@@ -13,8 +13,9 @@
     "windows": [
       {
         "label": "main",
-        "title": "MusicIntake (preview)",
+        "title": "MusicIntake",
         "url": "index.html",
+        "visible": false,
         "width": 1440,
         "height": 900,
         "minWidth": 980,

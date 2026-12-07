@@ -1,35 +1,31 @@
-# Builds the app and its installer:
-#   package\MusicIntake\MusicIntake.exe           (portable folder)
-#   installer\MusicIntake-Setup-<version>.exe   (all-in-one installer, includes ffmpeg)
+# Builds the MusicIntake desktop app and its installer:
+#   package\MusicIntake\MusicIntake.exe            the app (Tauri + Rust shell, TypeScript interface)
+#   package\MusicIntake\engine\                    the Python engine it runs hidden, plus ffmpeg
+#   installer\MusicIntake-Setup-<version>.exe      all-in-one installer; upgrades 0.5.0 and later in place
 # Run from this folder:  powershell -ExecutionPolicy Bypass -File build.ps1 [-PackageOnly]
-#   -PackageOnly  rebuild package\MusicIntake only, skip the installer
+#   -PackageOnly  build the app folder only, skip the installer
 #   -OutDir X     build into X\MusicIntake instead of package (e.g. while the package copy is running)
-# Needs Inno Setup 6 (winget install JRSoftware.InnoSetup). ffmpeg is fetched automatically.
+# The version comes from musicintake\__init__.py (__version__) and is stamped on the app too.
+# Needs Python (the .venv is made here), Node, Rust (MSVC) and Inno Setup 6
+# (winget install JRSoftware.InnoSetup). ffmpeg is fetched automatically.
+# The classic PySide6 app is built by build-classic.ps1 instead.
 param([switch]$PackageOnly, [string]$OutDir = "package")
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+$root = $PSScriptRoot
 
 if (-not (Test-Path .venv)) {
     python -m venv .venv
 }
 .\.venv\Scripts\python -m pip install -q -r requirements.txt pyinstaller
-
 $version = (Select-String -Path musicintake\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
 if (-not (Test-Path musicintake.ico)) {
     .\.venv\Scripts\python tools\make_icon.py
 }
 
-# beets loads its metadata-source and genre plugins by name at runtime, and
-# ships default config and genre lists as data files, so collect them whole.
-.\.venv\Scripts\pyinstaller --noconfirm --clean --windowed --distpath $OutDir --name MusicIntake --icon musicintake.ico `
-    --collect-all beets --collect-all beetsplug --collect-all mediafile --collect-all confuse `
-    --hidden-import beetsplug.musicbrainz --hidden-import beetsplug.lastgenre `
-    run_musicintake.py
-Remove-Item -Recurse -Force build -ErrorAction SilentlyContinue
-
-# Bundle ffmpeg (used for the corrupt-file check) with its licence. The
-# "essentials" build from gyan.dev is half the size of the full build and has
-# every audio decoder needed. It's downloaded once into vendor\ffmpeg.
+# ffmpeg (used for the corrupt-file check) with its licence. The "essentials" build from
+# gyan.dev is half the size of the full build and has every audio decoder needed.
+# It's downloaded once into vendor\ffmpeg.
 $vendor = "vendor\ffmpeg"
 if (-not (Test-Path "$vendor\ffmpeg.exe")) {
     $url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
@@ -55,12 +51,40 @@ if (-not (Test-Path "$vendor\ffmpeg.exe")) {
         Remove-Item $zip
     }
 }
-$ffDir = "$OutDir\MusicIntake\ffmpeg"
-New-Item -ItemType Directory -Force $ffDir | Out-Null
-Copy-Item "$vendor\*" $ffDir
+
+# 1. The shell (window, tray, flyout), stamped with the engine's version.
+Push-Location desktop
+try {
+    if (-not (Test-Path node_modules)) { npm install --no-fund --no-audit }
+    $versionConfig = Join-Path $env:TEMP "musicintake-tauri-version.json"
+    Set-Content -Path $versionConfig -Value "{ `"version`": `"$version`" }" -Encoding ascii
+    npx tauri build --no-bundle --config $versionConfig
+    if ($LASTEXITCODE -ne 0) { throw "Tauri build failed" }
+} finally {
+    Pop-Location
+}
+
+# 2. The engine: a console program the shell starts hidden ("musicintake-engine serve").
+# beets loads its metadata-source and genre plugins by name at runtime and ships
+# default config and genre lists as data files, so collect them whole.
+.\.venv\Scripts\pyinstaller --noconfirm --clean --console --name musicintake-engine `
+    --distpath desktop\engine-dist --workpath desktop\engine-build --specpath desktop\engine-build `
+    --collect-all beets --collect-all beetsplug --collect-all mediafile --collect-all confuse `
+    --hidden-import beetsplug.musicbrainz --hidden-import beetsplug.lastgenre `
+    --exclude-module PySide6 --exclude-module shiboken6 `
+    run_musicintake.py
+if ($LASTEXITCODE -ne 0) { throw "Engine build failed" }
+
+# 3. Put them together.
+$out = "$OutDir\MusicIntake"
+if (Test-Path $out) { Remove-Item -Recurse -Force $out }
+New-Item -ItemType Directory -Force "$out\engine\ffmpeg" | Out-Null
+Copy-Item "desktop\src-tauri\target\release\musicintake.exe" "$out\MusicIntake.exe"
+Copy-Item -Recurse "desktop\engine-dist\musicintake-engine\*" "$out\engine"
+Copy-Item "$vendor\*" "$out\engine\ffmpeg"
 
 if ($PackageOnly) {
-    Write-Host "Portable: $PSScriptRoot\$OutDir\MusicIntake\MusicIntake.exe"
+    Write-Host "App: $root\$out\MusicIntake.exe"
     return
 }
 
@@ -71,5 +95,5 @@ if (-not $iscc) { throw "Inno Setup 6 not found. Install it with: winget install
 & $iscc /Q "/DAppVersion=$version" "/DPackageDir=$OutDir" installer.iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 
-Write-Host "Portable: $PSScriptRoot\$OutDir\MusicIntake\MusicIntake.exe"
-Write-Host "Installer: $PSScriptRoot\installer\MusicIntake-Setup-$version.exe"
+Write-Host "App: $root\$out\MusicIntake.exe"
+Write-Host "Installer: $root\installer\MusicIntake-Setup-$version.exe"

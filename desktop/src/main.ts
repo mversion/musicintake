@@ -2,7 +2,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   call, onEngine, onNavigate, onUi, parseReleaseId,
-  type AlbumDetail, type AlbumSummary, type HistoryRow, type Settings,
+  type AlbumDetail, type AlbumSummary, type HistoryRow, type Settings, type UpdateInfo,
 } from "./engine";
 import { ICON, confirmDialog, cover, dayLabel, esc, statusChip, timeLabel, toast } from "./ui";
 
@@ -31,6 +31,13 @@ const S = {
   tagTrack: 0,
   editingTag: null as string | null,
   chosenRelease: null as string | null,
+  installed: false,
+  update: null as UpdateInfo | null,
+  updateDismissed: false,
+  updating: false,
+  updateProgress: null as number | null,
+  checking: false,
+  updateMsg: "",
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -119,11 +126,13 @@ function renderFrame(): void {
     ${navItem("history", "History")}
     ${navItem("settings", "Settings")}
     ${navItem("activity", "Activity")}
-    <div class="foot"><b>MusicIntake ${esc(S.version)}</b><br>New interface preview<br>Engine: ${S.engineDown ? "stopped" : "running"}</div>`;
+    <div class="foot"><b>MusicIntake ${esc(S.version)}</b><br>${S.update ? `<a href="#" class="foot-link" data-act="update">Update to ${esc(S.update.version)}</a><br>` : ""}Engine: ${S.engineDown ? "stopped" : "running"}</div>`;
 
   let banner = "";
   if (S.engineDown) banner = `<div class="banner error">The MusicIntake engine stopped. Quit from the tray and start MusicIntake again.</div>`;
-  else if (S.classic) banner = `<div class="banner info">The classic MusicIntake is running, so this preview isn't watching the source folder. Quit the classic app (right-click its tray icon) to hand watching over. Everything else here works.</div>`;
+  else if (S.classic) banner = `<div class="banner info">The classic MusicIntake is running, so this app isn't watching the source folder. Quit the classic app (right-click its tray icon) to hand watching over. Everything else here works.</div>`;
+  else if (S.updating) banner = `<div class="banner info"><span class="spinner"></span>${S.updateProgress === null || S.updateProgress >= 1 ? "Installing the update. MusicIntake will close and start again." : `Downloading MusicIntake ${esc(S.update?.version)}… ${Math.round(S.updateProgress * 100)}%`}</div>`;
+  else if (S.update && !S.updateDismissed) banner = `<div class="banner info">MusicIntake ${esc(S.update.version)} is available.<button class="primary" data-act="update">Update now</button><button data-act="update-later">Later</button></div>`;
   $("#banner").innerHTML = banner;
 }
 
@@ -442,6 +451,11 @@ function renderHistory(): string {
 
 type Field = { key: string; label: string; type: "text" | "folder" | "number" | "bool" | "select" | "list"; unit?: string; options?: [string, string][]; help?: string };
 const SETTINGS: { title: string; fields: Field[] }[] = [
+  { title: "App", fields: [
+    { key: "start_with_windows", label: "Start with Windows (in the tray)", type: "bool" },
+    { key: "tray_always_visible", label: "Keep the tray icon on the taskbar", type: "bool" },
+    { key: "check_updates", label: "Check for updates every day", type: "bool" },
+  ] },
   { title: "Folders", fields: [
     { key: "source_dir", label: "Source folder (downloads)", type: "folder" },
     { key: "dest_dir", label: "Library folder", type: "folder" },
@@ -511,11 +525,57 @@ function renderSettings(): string {
   return `<div class="settings scroll">
     <div style="display:flex;align-items:center;gap:12px"><h1 style="font-size:22px">Settings</h1>
       <button class="primary" data-act="save-settings" style="margin-left:auto">Save</button></div>
+    <section class="card" id="about">${aboutHtml()}</section>
     ${SETTINGS.map((sec) => `<section class="card"><h2>${esc(sec.title)}</h2><div class="sec">
       ${sec.fields.map((f) => `<label for="set-${f.key}">${esc(f.label)}</label><div>${input(f)}</div>${f.help ? `<div class="help">${esc(f.help)}</div>` : ""}`).join("")}
     </div></section>`).join("")}
-    <p class="muted" style="font-size:13px;margin:0">These are the same settings the classic app uses. During the preview, starting with Windows and updates are still handled by the classic app.</p>
   </div>`;
+}
+
+function aboutHtml(): string {
+  const u = S.update;
+  let status = S.updateMsg;
+  if (S.checking) status = "Checking GitHub for a newer version…";
+  else if (S.updating) status = S.updateProgress === null || S.updateProgress >= 1 ? "Installing the update…" : `Downloading ${u?.version}… ${Math.round(S.updateProgress * 100)}%`;
+  else if (u) status = `Version ${u.version} is available.`;
+  const notes = u?.notes.trim() ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">What's new in ${esc(u.version)}</summary><p class="selectable" style="white-space:pre-line;margin:8px 0 0;color:#d6d6d6">${esc(u.notes.trim().slice(0, 2000))}</p></details>` : "";
+  return `<h2>About and updates</h2>
+    <p style="margin:0 0 12px">MusicIntake ${esc(S.version)}${status ? ` · <span class="${u ? "" : "muted"}">${esc(status)}</span>` : ""}</p>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button data-act="check-update" ${S.checking || S.updating ? "disabled" : ""}>Check for updates</button>
+      ${u ? `<button class="primary" data-act="update" ${S.updating ? "disabled" : ""}>Update to ${esc(u.version)}</button>` : ""}
+      <a href="#" data-url="https://github.com/mversion/musicintake/releases" style="margin-left:auto">Release notes on GitHub</a>
+    </div>${notes}
+    ${S.installed ? "" : `<p class="muted" style="font-size:13px;margin:12px 0 0">This copy runs from a build folder, not an installation, so it doesn't start with Windows or update itself. Install MusicIntake with its installer for that.</p>`}`;
+}
+
+function renderAbout(): void {
+  const el = document.querySelector("#about");
+  if (el) el.innerHTML = aboutHtml();
+}
+
+async function startUpdate(): Promise<void> {
+  const u = S.update;
+  if (!u || S.updating) return;
+  if (!u.canInstall) {
+    if (await confirmDialog({ title: `MusicIntake ${u.version} is available`, body: "This copy runs from a build folder, so it can't update itself. Open the release page to download the installer?", ok: "Open release page" })) {
+      await run("openUrl", { url: u.page });
+    }
+    return;
+  }
+  const notes = u.notes.trim();
+  const ok = await confirmDialog({
+    title: `Update to ${u.version}?`,
+    body: `You have ${S.version}.${notes ? `\n\n${notes.length > 1200 ? notes.slice(0, 1200) + "…" : notes}` : ""}\n\nMusicIntake will download the update, close, install it and start again. Your settings and history are kept.`,
+    ok: "Update",
+  });
+  if (!ok) return;
+  if (await run("installUpdate")) {
+    S.updating = true;
+    S.updateProgress = 0;
+    renderFrame();
+    renderAbout();
+  }
 }
 
 function readSettingsForm(): Settings {
@@ -661,6 +721,12 @@ document.addEventListener("click", async (e) => {
     if (res) { S.detail = res as AlbumDetail; render(); }
   } else if (el.dataset.act) {
     const act = el.dataset.act;
+    if (act === "update") { void startUpdate(); return; }
+    if (act === "update-later") { S.updateDismissed = true; renderFrame(); return; }
+    if (act === "check-update") {
+      if (await run("checkUpdate")) { S.checking = true; S.updateMsg = ""; renderAbout(); }
+      return;
+    }
     if (act === "save-settings") {
       const res = await run("saveSettings", { values: readSettingsForm() });
       if (res) { S.settings = res as Settings; toast("Settings saved"); renderFrame(); }
@@ -771,6 +837,35 @@ onEngine((ev) => {
     case "error":
       toast("Something went wrong", String(ev.data), "error");
       break;
+    case "updateAvailable":
+      S.update = ev.data as UpdateInfo;
+      renderFrame();
+      renderAbout();
+      break;
+    case "updateChecked":
+      S.checking = false;
+      S.update = ev.data.update as UpdateInfo | null;
+      S.updateMsg = ev.data.error ? `Couldn't reach GitHub: ${ev.data.error}` : S.update ? "" : "You have the latest version.";
+      renderFrame();
+      renderAbout();
+      break;
+    case "updateProgress":
+      S.updateProgress = Number(ev.data);
+      renderFrame();
+      renderAbout();
+      break;
+    case "updateFailed":
+      S.updating = false;
+      S.updateProgress = null;
+      toast("The update failed", String(ev.data), "error");
+      renderFrame();
+      renderAbout();
+      break;
+    case "updateInstalling":
+      S.updateProgress = 1;
+      renderFrame();
+      renderAbout();
+      break;
     case "engineStopped":
       S.engineDown = true;
       renderFrame();
@@ -779,7 +874,11 @@ onEngine((ev) => {
 });
 
 onUi((u) => { S.paused = u.paused; S.reviewCount = u.reviewCount; S.classic = u.classicRunning; renderFrame(); });
-onNavigate((page) => { if (page === "review") go("inbox", "review"); else go(page as Page); });
+onNavigate((page) => {
+  if (page === "review") go("inbox", "review");
+  else if (page === "update") { go("settings"); void startUpdate(); }
+  else go(page as Page);
+});
 
 // Start ----------------------------------------------------------------------------------
 
@@ -788,7 +887,10 @@ async function start(): Promise<void> {
   $("#search-icon").innerHTML = ICON.search;
   render();
   try {
-    const hello = await call<{ version: string; settings: Settings; paused: boolean; busy: boolean; reviewCount: number; classicRunning: boolean }>("hello");
+    const hello = await call<{ version: string; settings: Settings; paused: boolean; busy: boolean; reviewCount: number; classicRunning: boolean; installed: boolean; update: UpdateInfo | null; updating: boolean }>("hello");
+    S.installed = hello.installed;
+    S.update = hello.update;
+    S.updating = hello.updating;
     S.version = hello.version;
     S.settings = hello.settings;
     S.paused = hello.paused;

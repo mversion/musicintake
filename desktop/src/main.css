@@ -23,6 +23,8 @@
 .nav .badge { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #e5352b; color: #fff; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; }
 .nav .foot { margin-top: auto; padding: 12px; border-radius: 8px; background: #232323; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .nav .foot b { color: #e6e6e6; }
+.nav .foot a.foot-link { display: inline; height: auto; padding: 0; color: var(--blue); text-decoration: underline; }
+.nav .foot a.foot-link:hover { background: none; }
 .page { flex: 1; min-width: 0; display: flex; }
 
 /* Inbox */

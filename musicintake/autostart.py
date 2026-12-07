@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import winreg
 from pathlib import Path
@@ -15,6 +16,9 @@ VALUE_NAME = "MusicIntake"
 
 def launch_command() -> str:
     """How to start this copy of the app in the background."""
+    shell = os.environ.get("MUSICINTAKE_SHELL")  # the desktop app, which runs this engine
+    if shell:
+        return f'"{shell}" --background'
     if getattr(sys, "frozen", False):
         return f'"{sys.executable}" --background'
     pythonw = Path(sys.executable).with_name("pythonw.exe")

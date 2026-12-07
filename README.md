@@ -11,27 +11,41 @@ Anything that looks wrong is flagged instead of moved.
   [releases page](https://github.com/mversion/musicintake/releases) and run it. It includes
   everything, ffmpeg too. It installs for the current user without an admin prompt,
   adds a Start menu entry and an uninstaller, and upgrades in place, keeping your settings.
-- **Portable:** copy the whole `package\MusicIntake` folder (the exe needs `_internal` and `ffmpeg` beside it).
-- **From source:** `.venv\Scripts\pythonw run_musicintake.py`
+- **Portable:** copy the whole `package\MusicIntake` folder (the exe needs the `engine` folder beside it).
+  A portable copy doesn't start with Windows or update itself; only an installed one does.
+- **From source:** `cd desktop; npx tauri dev` (the shell runs the engine from `.venv`).
+  The classic PySide6 app still runs with `.venv\Scripts\pythonw run_musicintake.py`.
 - **Command line:**
   `.venv\Scripts\python -m musicintake preview` (changes nothing), or
   `.venv\Scripts\python -m musicintake process`.
   Both accept `--source` and `--dest` to override the settings.
 - **Rebuild the app and installer:** `powershell -ExecutionPolicy Bypass -File build.ps1`.
-  This needs Inno Setup 6 on the build PC. The ffmpeg "essentials" build is downloaded once
+  This needs Node, Rust (MSVC) and Inno Setup 6 on the build PC. The ffmpeg "essentials" build is downloaded once
   (checksum-verified) into `vendor\ffmpeg` and bundled; the installed app needs nothing else.
   Bump `__version__` in `musicintake\__init__.py` first.
 
+## How it's built (since 0.6.0)
+
+- `MusicIntake.exe` is a Tauri 2 shell (Rust, `desktop\src-tauri`) with a TypeScript
+  interface (`desktop\src`): the window, tray icon and tray flyout.
+- `engine\musicintake-engine.exe` is the Python engine (`musicintake serve`, see
+  `musicintake\server.py`), which the shell starts hidden and talks to in JSON lines over
+  stdin/stdout. Matching, tagging, filing, watching, start-with-Windows and updates live there.
+- The shell understands `--background` (start in the tray, used at sign-in), `--updated`
+  (after an update) and `--quit` (closes a running copy; the installer uses it).
+- 0.5.0 and earlier were a PySide6 app (`musicintake\gui`, built by `build-classic.ps1`).
+  The installer keeps the same AppId, so 0.6.0 upgrades them in place.
+
 ## Updates
 
-An installed copy checks this repository's GitHub Releases once a day (Settings › About
-has the switch and a **Check for updates** button). When a newer version is out, you get a
+An installed copy checks this repository's GitHub Releases once a day (Settings › About and
+updates has the **Check for updates** button; Settings › App has the switch). When a newer version is out, you get a
 notification and an **Update to version …** item in the tray menu. Updating:
 
 1. downloads `MusicIntake-Setup-<version>.exe` from the release,
 2. checks its size and the SHA-256 that GitHub publishes for it (a mismatch cancels),
 3. runs it silently over the installation (`/VERYSILENT /UPDATE=1 /DIR=<install folder>`),
-   which closes MusicIntake, replaces the program files and starts it again in the tray.
+   which closes MusicIntake, replaces the program files and starts it again.
 
 Settings, history and the review folders are untouched. A copy run from a build folder
 (`package\MusicIntake`) can't update itself; rebuild it instead.
