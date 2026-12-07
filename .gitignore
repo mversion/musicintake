@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Build output (build.ps1 recreates these)
+build/
+dist/
+package/
+release/
+installer/
+*.spec
+
+# Downloaded by build.ps1 (ffmpeg "essentials" build, ~100 MB)
+vendor/

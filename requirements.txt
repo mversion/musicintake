@@ -1,0 +1,7 @@
+beets==2.14.1
+pylast==7.2.0
+PySide6==6.11.2
+mutagen==1.48.1
+Pillow==12.3.0
+requests==2.34.2
+Send2Trash==2.1.0
