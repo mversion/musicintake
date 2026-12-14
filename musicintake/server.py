@@ -30,7 +30,7 @@ from dataclasses import asdict, fields
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from . import __version__, autostart, history, planner, tray_visibility, updater
+from . import __version__, autostart, history, planner, sticky, tray_visibility, updater
 from .planner import (BLOCKED, CLEAN, DELETED, DONE, DUPLICATE, FAILED, RECYCLED, REVIEW,
                       AlbumPlan, flag_shared_destinations, plan_album)
 from .scanner import SourceAlbum, review_albums, scan_source
@@ -341,6 +341,15 @@ class Engine:
         e.state = e.plan.status
         self._emit_album(key)
 
+    def _job_file(self, key: int) -> None:
+        """You accepted an album: file it and say when it's done."""
+        self._job_action(key, "accept")
+        self._tell_sticky([key])
+
+    def _tell_sticky(self, keys: list[int]) -> None:
+        sticky.albums_filed([p for k in keys if (p := self.entries[k].plan) and p.status == DONE],
+                            self.settings)
+
     def _job_action(self, key: int, action: str) -> None:
         from .executor import ApplyError, apply_plan, delete_album, move_to_review, recycle_duplicate
 
@@ -367,16 +376,19 @@ class Engine:
         self.event("historyChanged", True)
 
     def _job_process(self) -> None:
+        applied = []
         for key, e in list(self.entries.items()):
             p = e.plan
             if p is None or p.status in FINISHED + (FAILED,):
                 continue
             if p.status == CLEAN:
                 self._job_action(key, "apply")
+                applied.append(key)
             elif p.status == DUPLICATE:
                 self._job_action(key, "recycle")
             elif not p.source.in_review and not p.source.loose:
                 self._job_action(key, "review")
+        self._tell_sticky(applied)
 
     # Watching ------------------------------------------------------------------
 
@@ -404,7 +416,9 @@ class Engine:
             }
             if ev.kind in notes:
                 t, body, level = notes[ev.kind]
-                self.event("notify", {"title": t, "body": body, "level": level})
+                # Sticky shows filed albums; a Windows notification as well would be a double-up.
+                shown = ev.kind == w.APPLIED and sticky.albums_filed([ev.plan], self.settings)
+                self.event("notify", {"title": t, "body": body, "level": level, "inAppOnly": shown})
                 self.event("historyChanged", True)
 
         next_tick = 0.0
@@ -557,7 +571,8 @@ class Engine:
             key = self._key(params)
             if method == "accept" and (blocker := self.entries[key].plan.accept_blocker):
                 raise ValueError(blocker)
-            self.jobs.put((self._job_action, (key, method)))
+            self.jobs.put((self._job_file, (key,)) if method == "accept"
+                          else (self._job_action, (key, method)))
             return {"queued": True}
         if method == "rematch":
             key = self._key(params)

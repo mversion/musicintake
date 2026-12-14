@@ -98,6 +98,11 @@ folder in the source:
 5. **Anything else** (warnings, errors, or a match between your normal threshold
    and 98%): it goes to `_review` with a "Needs review" notification.
 
+If [Sticky](https://github.com/mversion/sticky) is installed, filed albums pop up there
+instead, with the cover (Settings › App › *Show an alert in Sticky when an album is
+filed*). Albums you file yourself get one too; a Process run that files several gets
+one alert for the lot. Sticky's own settings decide the sound and how long it stays.
+
 A folder is analysed once per change, so a stuck album doesn't trigger repeated
 lookups. Only one copy of the app runs at a time; launching it again just opens
 the running one. `python -m musicintake watch [--interval S] [--settle MIN]`

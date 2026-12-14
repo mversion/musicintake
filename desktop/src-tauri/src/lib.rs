@@ -189,6 +189,8 @@ fn on_engine_event(app: &AppHandle, name: &str, data: &Value) {
         // The engine has started the installer, which replaces the program files and
         // starts MusicIntake again: get out of its way.
         "updateInstalling" => quit(app),
+        // Already shown by Sticky: the window's own message is enough.
+        "notify" if data.get("inAppOnly").and_then(Value::as_bool) == Some(true) => {}
         "notify" => {
             let title = data.get("title").and_then(Value::as_str).unwrap_or("MusicIntake");
             let body = data.get("body").and_then(Value::as_str).unwrap_or("");

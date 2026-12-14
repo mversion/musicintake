@@ -454,6 +454,7 @@ const SETTINGS: { title: string; fields: Field[] }[] = [
   { title: "App", fields: [
     { key: "start_with_windows", label: "Start with Windows (in the tray)", type: "bool" },
     { key: "tray_always_visible", label: "Keep the tray icon on the taskbar", type: "bool" },
+    { key: "sticky_alerts", label: "Show an alert in Sticky when an album is filed", type: "bool" },
     { key: "check_updates", label: "Check for updates every day", type: "bool" },
   ] },
   { title: "Folders", fields: [

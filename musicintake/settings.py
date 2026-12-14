@@ -80,6 +80,8 @@ class Settings:
     start_with_windows: bool = False
     # Keep the tray icon on the taskbar rather than under Windows' "^" overflow.
     tray_always_visible: bool = True
+    # Pop up an alert in Sticky when an album has been filed (if Sticky is installed).
+    sticky_alerts: bool = True
 
     # Updates from GitHub Releases (installed copies only)
     check_updates: bool = True
